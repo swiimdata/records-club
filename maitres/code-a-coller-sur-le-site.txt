@@ -1,0 +1,6 @@
+<p><img src="https://swiimdata.github.io/records-club/maitres/banniere.png" alt="Records Maîtres" width="100%"></p>
+<p style="text-align:center;"><a href="https://swiimdata.github.io/records-club/maitres/RECORDS-MAITRES.pdf" target="_blank"><img src="https://swiimdata.github.io/records-club/maitres/bouton-pdf.png" alt="Télécharger les records Maîtres (PDF)" width="420"></a></p>
+<p><a href="https://swiimdata.github.io/records-club/maitres/25m-dames.png" target="_blank"><img src="https://swiimdata.github.io/records-club/maitres/25m-dames.png" alt="Records Maîtres 25 m Dames" width="100%"></a></p>
+<p><a href="https://swiimdata.github.io/records-club/maitres/25m-messieurs.png" target="_blank"><img src="https://swiimdata.github.io/records-club/maitres/25m-messieurs.png" alt="Records Maîtres 25 m Messieurs" width="100%"></a></p>
+<p><a href="https://swiimdata.github.io/records-club/maitres/50m-dames.png" target="_blank"><img src="https://swiimdata.github.io/records-club/maitres/50m-dames.png" alt="Records Maîtres 50 m Dames" width="100%"></a></p>
+<p><a href="https://swiimdata.github.io/records-club/maitres/50m-messieurs.png" target="_blank"><img src="https://swiimdata.github.io/records-club/maitres/50m-messieurs.png" alt="Records Maîtres 50 m Messieurs" width="100%"></a></p>

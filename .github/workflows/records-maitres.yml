@@ -1,0 +1,43 @@
+name: Records Maîtres
+
+on:
+  schedule:
+    # Chaque jeudi matin (6h20 en hiver, 7h20 en été, heure de Paris) : Extranat est à jour depuis mardi
+    - cron: "20 5 * * 4"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [maitres/maj.py, .github/workflows/records-maitres.yml]
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: records-maitres
+
+jobs:
+  maj:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-crosextra-carlito poppler-utils
+          pip install -q reportlab pillow
+      - name: Lire Extranat et refaire le tableau
+        run: python maitres/maj.py
+      - name: Enregistrer et publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat maitres/dernieres-nouveautes.txt >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "robot-records"
+          git config user.email "robot-records@users.noreply.github.com"
+          git add maitres
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Records Maîtres : $(head -1 maitres/dernieres-nouveautes.txt)"
+          git pull --rebase -q
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
