@@ -6,7 +6,7 @@ de la perf ; departs de relais comptes ; seules les competitions publiees sur Ex
 Usage : python maj.py            (met tout a jour)
         python maj.py --dessin   (refait seulement PDF et images)
 """
-import datetime, html, json, math, pathlib, re, subprocess, sys, time, unicodedata, urllib.request
+import datetime, hashlib, html, json, math, pathlib, re, subprocess, sys, time, unicodedata, urllib.request
 from zoneinfo import ZoneInfo
 
 CLUB, NOM_CLUB = '2323', 'LORIENT NATATION'
@@ -109,6 +109,10 @@ def temps(t):
     return f'{t // 6000:02d}:{t // 100 % 60:02d},{t % 100:02d}'
 
 
+def enregistrer(data):
+    DATA.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('},"', '},\n"'), 'utf-8')
+
+
 def maj():
     data = json.loads(DATA.read_text('utf-8'))
     avant = records(data)
@@ -149,7 +153,7 @@ def maj():
     if len(apres) < len(avant) - 5:
         raise RuntimeError(f"{len(avant)} records avant, {len(apres)} apres : anormal, rien n'est modifie")
     neuf = [(k, v) for k, v in apres.items() if k not in avant or v[0] < avant[k][0]]
-    DATA.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('},"', '},\n"'), 'utf-8')
+    enregistrer(data)
     lignes = [f'{len(neuf)} nouveau(x) record(s) Maitres']
     for (sx, pool, ep, c), v in sorted(neuf):
         a = avant.get((sx, pool, ep, c))
@@ -169,11 +173,19 @@ def police(*noms):
     raise RuntimeError('police introuvable : ' + ', '.join(noms))
 
 
+def signature(data):
+    return hashlib.sha1(repr((AUJ.year, sorted(records(data).items()))).encode()).hexdigest()
+
+
+def polices():
+    return police('Carlito-Bold.ttf', 'calibrib.ttf'), police('Carlito-Regular.ttf', 'calibri.ttf')
+
+
 def dessin(data):
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
-    gras, maigre = police('Carlito-Bold.ttf', 'calibrib.ttf'), police('Carlito-Regular.ttf', 'calibri.ttf')
+    gras, maigre = polices()
     for n, f in (('B', gras), ('R', maigre), ('T', str(ICI / 'titre.ttf'))):
         pdfmetrics.registerFont(TTFont(n, f))
     sw = pdfmetrics.stringWidth
@@ -297,4 +309,12 @@ def banniere(R, gras, maigre):
 
 
 if __name__ == '__main__':
-    dessin(json.loads(DATA.read_text('utf-8')) if '--dessin' in sys.argv else maj())
+    donnees = json.loads(DATA.read_text('utf-8')) if '--dessin' in sys.argv else maj()
+    if '--dessin' in sys.argv or donnees.get('dessin') != signature(donnees):
+        dessin(donnees)                      # un record a change (ou nouvelle annee) : on refait tout
+        donnees['dessin'] = signature(donnees)
+        enregistrer(donnees)
+        print('tableaux et PDF refaits')
+    else:                                    # rien de neuf : seule la date de la banniere change
+        banniere(records(donnees), *polices())
+        print('aucun changement, banniere datee du jour')

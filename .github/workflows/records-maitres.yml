@@ -2,8 +2,9 @@ name: Records Maîtres
 
 on:
   schedule:
-    # Chaque jeudi matin (6h20 en hiver, 7h20 en été, heure de Paris) : Extranat est à jour depuis mardi
-    - cron: "20 5 * * 4"
+    # Tous les jours vers 5h, heure de Paris (les horaires GitHub sont en UTC)
+    - cron: "3 4 * 1-3,11,12 *"   # hiver
+    - cron: "3 3 * 4-10 *"        # été
   workflow_dispatch:
   push:
     branches: [main]
