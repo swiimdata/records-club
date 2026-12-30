@@ -287,6 +287,15 @@ def police(*noms):
     raise RuntimeError('police introuvable : ' + ', '.join(noms))
 
 
+# Couleurs pastel facon Miami : une ambiance par sexe (police Monoton pour les titres)
+STYLES = {
+    'F': dict(degrade=('FF9EC4', 'FFC3A0', 'FFE3A8'), titre='FFFFFF', ombre='E0568F', entete='BFEDE6', texte='3B2A5A',
+              epreuve='FFF3F7', annee='FFD3E3', trait='D98BAE', deco='E0568F'),
+    'M': dict(degrade=('8FE3E0', 'A9C9FF', 'D9B8FF'), titre='FFFFFF', ombre='6A55C9', entete='E6DAFF', texte='2F2A5E',
+              epreuve='F2FBFC', annee='FFF0A3', trait='8E93D6', deco='FFFFFF'),
+}
+
+
 def signature(data):
     return hashlib.sha1(repr((AUJ.year, sorted(records(data).items()))).encode()).hexdigest()
 
@@ -295,12 +304,35 @@ def polices():
     return police('Carlito-Bold.ttf', 'calibrib.ttf'), police('Carlito-Regular.ttf', 'calibri.ttf')
 
 
+def decor(c, S, rgb, x, y, w, h):
+    """Soleils couchants rayes de chaque cote du bandeau."""
+    c.saveState()
+    c.setFillColorRGB(*rgb(S['deco']))
+    c.setStrokeColorRGB(*rgb(S['deco']))
+    c.setFillAlpha(.9)
+    for sx_ in (x + 52, x + w - 52):
+        r = 25                                      # soleil couchant raye
+        c.saveState()
+        c.setFillAlpha(.45)
+        p = c.beginPath()
+        haut = r
+        for ep, vide in ((20, 1.6), (6, 2.2), (6, 2.8), (6, 3.4), (6, 4)):
+            p.rect(sx_ - r, y + 2 + 2 * r - (r - haut) - ep, 2 * r, ep)
+            haut -= ep + vide
+        c.clipPath(p, stroke=0)
+        c.circle(sx_, y + 2 + r, r, stroke=0, fill=1)
+        c.restoreState()
+    c.restoreState()
+
+
 def dessin(data):
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
     gras, maigre = polices()
-    for n, f in (('B', gras), ('R', maigre), ('T', str(ICI / 'titre.ttf'))):
+    rgb = lambda h: tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    from reportlab.lib.colors import Color
+    for n, f in (('B', gras), ('R', maigre), ('T', str(ICI / 'Monoton.ttf'))):
         pdfmetrics.registerFont(TTFont(n, f))
     sw = pdfmetrics.stringWidth
     maj_ = lambda s: unicodedata.normalize('NFD', s.upper()).encode('ascii', 'ignore').decode()
@@ -313,24 +345,32 @@ def dessin(data):
     c.setAuthor('Lorient Natation')
     pages = (('F', '25', '25m-dames'), ('F', '50', '50m-dames'), ('M', '25', '25m-messieurs'), ('M', '50', '50m-messieurs'))
     for sx, pool, _ in pages:
+        S = STYLES[sx]
         ev = [e for e in EPREUVES if not (pool == '50' and e == '100 4 Nages')]
         cm = max(max((k[3] for k in R if k[0] == sx and k[1] == pool), default=5), 5)
-        top, th, hh, lw, bot = H - 16, 42, 19, 60, 26
+        top, th, hh, lw, bot = H - 14, 58, 19, 60, 24
         cw, rh = (TW - lw) / cm, (top - th - hh - bot) / len(ev)
-        c.setFillColorRGB(0, .69, .314)
-        c.rect(X, top - th, TW, th, fill=1, stroke=0)
-        s, fs = f"RECORDS MAITRES {pool}M - {'DAMES' if sx == 'F' else 'MESSIEURS'}", 31
+        coin = 14
         c.saveState()
-        c.setFillColorRGB(1, 1, 1)
-        c.translate(W / 2 - sw(s, 'T', fs) / 2 - 4, top - th + 10)
-        c.transform(1, 0, .22, 1, 0, 0)
+        cl = c.beginPath()
+        cl.roundRect(X, top - th - coin, TW, th + coin, coin)
+        c.clipPath(cl, stroke=0)
+        c.linearGradient(X, 0, X + TW, 0, [Color(*rgb(h)) for h in S['degrade']])
+        decor(c, S, rgb, X, top - th, TW, th)
+        sexe = 'DAMES' if sx == 'F' else 'MESSIEURS'
+        s, fs = f'RECORDS  MAITRES  {pool}M  {sexe}', 31
+        while sw(s, 'T', fs) > TW - 230:
+            fs -= .5
+        bx, by = W / 2 - sw(s, 'T', fs) / 2, top - th / 2 - fs * .34
         c.setFont('T', fs)
-        c.drawString(0, 0, s)
+        for q, col in ((1.8, S['ombre']), (1.2, S['ombre']), (.6, S['ombre']), (0, S['titre'])):
+            c.setFillColorRGB(*rgb(col))
+            c.drawString(bx + q, by - q, s)
         c.restoreState()
         y = top - th
-        c.setFillColorRGB(.47, .76, 1)
+        c.setFillColorRGB(*rgb(S['entete']))
         c.rect(X, y - hh, TW, hh, fill=1, stroke=0)
-        c.setFillColorRGB(0, 0, 0)
+        c.setFillColorRGB(*rgb(S['texte']))
         c.setFont('B', 9)
         c.drawCentredString(X + lw / 2, y - hh / 2 - 3, AUJ.strftime('%d/%m/%Y'))
         for i in range(1, cm + 1):
@@ -340,9 +380,11 @@ def dessin(data):
             c.setFont('R', 6.5)
             c.drawCentredString(cx, y - 16.8, f'{20 + 5 * i}-{24 + 5 * i} ans')
         y -= hh
+        c.setFillColorRGB(*rgb(S['epreuve']))
+        c.rect(X, y - rh * len(ev), lw, rh * len(ev), fill=1, stroke=0)
         for j, e in enumerate(ev):
             yt = y - rh * j
-            c.setFillColorRGB(0, 0, 0)
+            c.setFillColorRGB(*rgb(S['texte']))
             c.setFont('R', 7.5)
             c.drawCentredString(X + lw / 2, yt - rh / 2 - 2.5, e)
             for i in range(1, cm + 1):
@@ -354,9 +396,9 @@ def dessin(data):
                     c.drawCentredString(cx, yt - rh / 2 - 2, 'A ETABLIR')
                     continue
                 if p[2][:4] == str(AUJ.year):
-                    c.setFillColorRGB(1, 1, 0)
+                    c.setFillColorRGB(*rgb(S['annee']))
                     c.rect(x, yt - rh, cw, rh, fill=1, stroke=0)
-                c.setFillColorRGB(0, 0, 0)
+                c.setFillColorRGB(*rgb(S['texte']))
                 n, f = maj_(p[1]).replace('LORLEACH', "LORLEAC'H"), 6.6
                 if sw(n, 'B', 5.2) > cw - 2:
                     n = n.rsplit(' ', 1)[0] + ' ' + n.rsplit(' ', 1)[1][0] + '.'
@@ -370,6 +412,7 @@ def dessin(data):
                 c.setFont('R', 7.2)
                 c.drawCentredString(cx, yt - 3 * l + 2.3, temps(p[0]))
         b = y - rh * len(ev)
+        c.setStrokeColorRGB(*rgb(S['trait']))
         c.setLineWidth(.6)
         for j in range(len(ev) + 1):
             c.line(X, y - rh * j, X + TW, y - rh * j)
@@ -377,17 +420,22 @@ def dessin(data):
             c.line(X + lw + cw * i, y + hh, X + lw + cw * i, b)
         c.line(X, y + hh, X + TW, y + hh)
         c.setLineWidth(1.5)
-        c.rect(X, b, TW, top - b, fill=0)
-        c.setFillColorRGB(0, 0, 0)
+        c.line(X, b, X + TW, b)
+        c.line(X, b, X, top - th)
+        c.line(X + TW, b, X + TW, top - th)
+        c.setFillColorRGB(*rgb(S['texte']))
         c.setFont('R', 7)
         c.drawString(X, 13, 'Records établis à partir des résultats publiés sur Extranat (FFN).')
-        c.drawRightString(X + TW, 13, f'En jaune : record {AUJ.year}')
+        c.drawRightString(X + TW, 13, f'  Record {AUJ.year}')
+        c.setFillColorRGB(*rgb(S['annee']))
+        c.rect(X + TW - 58, 11.5, 11, 7.5, fill=1, stroke=1)
         c.showPage()
     c.save()
     for i, (_, _, nom) in enumerate(pages, 1):
         subprocess.run(['pdftoppm', '-r', '200', '-png', '-singlefile', '-f', str(i), '-l', str(i),
                         str(ICI / 'RECORDS-MAITRES.pdf'), str(ICI / nom)], check=True)
     banniere(R, gras, maigre)
+    bouton(gras, maigre)
 
 
 def banniere(R, gras, maigre):
@@ -395,31 +443,49 @@ def banniere(R, gras, maigre):
     W, H = 1600, 340
     im = Image.new('RGB', (W, H))
     d = ImageDraw.Draw(im)
+    c = [(255, 158, 196), (255, 195, 160), (200, 190, 255), (143, 227, 224)]
     for x in range(W):
-        k = x / W
-        d.line([(x, 0), (x, H)], fill=tuple(round(a + (b - a) * k) for a, b in zip((42, 18, 87), (91, 46, 166))))
-    for i in range(5):
-        pts = [(x, 250 + i * 19 + 5 * math.sin(x / 45 + i)) for x in range(0, W + 8, 8)]
-        d.line(pts, fill=(104, 70, 170), width=1)
-    o, f = (255, 210, 63), (214, 160, 20)
-    d.arc([94, 78, 160, 146], 60, 300, fill=o, width=13)
-    d.arc([242, 78, 308, 146], 240, 120, fill=o, width=13)
-    d.polygon([(138, 72), (264, 72), (250, 140), (222, 174), (180, 174), (152, 140)], fill=o)
-    d.rectangle([191, 174, 211, 214], fill=f)
-    d.rounded_rectangle([148, 212, 254, 240], 8, fill=o)
-    d.polygon([(201 + (32 if i % 2 == 0 else 13) * math.sin(i * math.pi / 5),
-                122 - (32 if i % 2 == 0 else 13) * math.cos(i * math.pi / 5)) for i in range(10)], fill=(255, 241, 176))
+        k = x / W * 3
+        i = min(int(k), 2)
+        d.line([(x, 0), (x, H)], fill=tuple(round(u + (v - u) * (k - i)) for u, v in zip(c[i], c[i + 1])))
+    soleil = Image.new('L', (1040, 1040))               # soleil couchant raye
+    q = ImageDraw.Draw(soleil)
+    q.ellipse([0, 0, 1039, 1039], fill=235)
+    for y, e in ((470, 28), (610, 40), (745, 52), (875, 64)):
+        q.rectangle([0, y, 1040, y + e], fill=0)
+    soleil = soleil.resize((260, 260), Image.LANCZOS)
+    im.paste(Image.new('RGB', soleil.size, (255, 255, 255)), (42, 40), soleil)
     p = lambda g, t: ImageFont.truetype(gras if g else maigre, t)
-    d.text((344, 62), 'RECORDS MAÎTRES', font=p(1, 108), fill='white')
-    d.text((346, 172), f"Lorient Natation  ·  mis à jour le {AUJ.strftime('%d/%m/%Y')}", font=p(0, 44), fill=(214, 200, 245))
+    t = ImageFont.truetype(str(ICI / 'Monoton.ttf'), 98)
+    for q in (6, 4, 2):
+        d.text((344 + q, 34 + q), 'RECORDS  MAITRES', font=t, fill=(106, 85, 201))
+    d.text((344, 34), 'RECORDS  MAITRES', font=t, fill='white')
+    d.text((346, 172), f"Lorient Natation  ·  mis à jour le {AUJ.strftime('%d/%m/%Y')}", font=p(0, 44), fill=(59, 42, 90))
     x = 346
     for n, t in ((len(R), 'records établis'), (sum(v[2][:4] == str(AUJ.year) for v in R.values()), f'battus en {AUJ.year}')):
         w = d.textlength(t, font=p(0, 32)) + 56
         d.rounded_rectangle([x, 230, x + w, 328], 18, fill='white')
-        d.text((x + 28, 232), str(n), font=p(1, 56), fill=(91, 46, 166))
-        d.text((x + 28, 284), t, font=p(0, 32), fill=(42, 18, 87))
+        d.text((x + 28, 232), str(n), font=p(1, 56), fill=(224, 86, 143))
+        d.text((x + 28, 284), t, font=p(0, 32), fill=(59, 42, 90))
         x += w + 22
     im.save(ICI / 'banniere.png')
+
+
+def bouton(gras, maigre):
+    from PIL import Image, ImageDraw, ImageFont
+    W, H = 1000, 170
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([6, 14, W - 6, H - 4], 40, fill=(106, 85, 201, 90))
+    d.rounded_rectangle([6, 6, W - 6, H - 14], 40, fill=(255, 211, 227), outline=(224, 86, 143), width=5)
+    x, y, f = 130, H // 2 - 4, (255, 255, 255)
+    d.rounded_rectangle([x - 48, y - 52, x + 48, y + 52], 14, fill=(224, 86, 143))
+    d.polygon([(x - 26, y - 6), (x + 26, y - 6), (x, y + 24)], fill=f)
+    d.rectangle([x - 9, y - 36, x + 9, y - 5], fill=f)
+    d.rectangle([x - 30, y + 32, x + 30, y + 38], fill=f)
+    d.text((218, 22), 'TÉLÉCHARGER LES RECORDS', font=ImageFont.truetype(gras, 64), fill=(59, 42, 90))
+    d.text((220, 92), 'Fichier PDF · à imprimer', font=ImageFont.truetype(maigre, 42), fill=(106, 85, 201))
+    im.save(ICI / 'bouton-pdf.png')
 
 
 def tout_refaire(data):
