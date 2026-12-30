@@ -287,12 +287,12 @@ def police(*noms):
     raise RuntimeError('police introuvable : ' + ', '.join(noms))
 
 
-# Couleurs pastel facon Miami : une ambiance par sexe (police Monoton pour les titres)
+# Couleurs pastel facon Miami : une ambiance par sexe (police Righteous pour les titres)
 STYLES = {
     'F': dict(degrade=('FF9EC4', 'FFC3A0', 'FFE3A8'), titre='FFFFFF', ombre='E0568F', entete='BFEDE6', texte='3B2A5A',
-              epreuve='FFF3F7', annee='FFD3E3', trait='D98BAE', deco='E0568F'),
+              epreuve='FFF3F7', annee='FFD3E3', trait='D98BAE'),
     'M': dict(degrade=('8FE3E0', 'A9C9FF', 'D9B8FF'), titre='FFFFFF', ombre='6A55C9', entete='E6DAFF', texte='2F2A5E',
-              epreuve='F2FBFC', annee='FFF0A3', trait='8E93D6', deco='FFFFFF'),
+              epreuve='F2FBFC', annee='FFF0A3', trait='8E93D6'),
 }
 
 
@@ -304,27 +304,6 @@ def polices():
     return police('Carlito-Bold.ttf', 'calibrib.ttf'), police('Carlito-Regular.ttf', 'calibri.ttf')
 
 
-def decor(c, S, rgb, x, y, w, h):
-    """Soleils couchants rayes de chaque cote du bandeau."""
-    c.saveState()
-    c.setFillColorRGB(*rgb(S['deco']))
-    c.setStrokeColorRGB(*rgb(S['deco']))
-    c.setFillAlpha(.9)
-    for sx_ in (x + 52, x + w - 52):
-        r = 25                                      # soleil couchant raye
-        c.saveState()
-        c.setFillAlpha(.45)
-        p = c.beginPath()
-        haut = r
-        for ep, vide in ((20, 1.6), (6, 2.2), (6, 2.8), (6, 3.4), (6, 4)):
-            p.rect(sx_ - r, y + 2 + 2 * r - (r - haut) - ep, 2 * r, ep)
-            haut -= ep + vide
-        c.clipPath(p, stroke=0)
-        c.circle(sx_, y + 2 + r, r, stroke=0, fill=1)
-        c.restoreState()
-    c.restoreState()
-
-
 def dessin(data):
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
@@ -332,7 +311,7 @@ def dessin(data):
     gras, maigre = polices()
     rgb = lambda h: tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
     from reportlab.lib.colors import Color
-    for n, f in (('B', gras), ('R', maigre), ('T', str(ICI / 'Monoton.ttf'))):
+    for n, f in (('B', gras), ('R', maigre), ('T', str(ICI / 'Righteous.ttf'))):
         pdfmetrics.registerFont(TTFont(n, f))
     sw = pdfmetrics.stringWidth
     maj_ = lambda s: unicodedata.normalize('NFD', s.upper()).encode('ascii', 'ignore').decode()
@@ -356,14 +335,13 @@ def dessin(data):
         cl.roundRect(X, top - th - coin, TW, th + coin, coin)
         c.clipPath(cl, stroke=0)
         c.linearGradient(X, 0, X + TW, 0, [Color(*rgb(h)) for h in S['degrade']])
-        decor(c, S, rgb, X, top - th, TW, th)
         sexe = 'DAMES' if sx == 'F' else 'MESSIEURS'
-        s, fs = f'RECORDS  MAITRES  {pool}M  {sexe}', 31
-        while sw(s, 'T', fs) > TW - 230:
+        s, fs = f'RECORDS MAÎTRES {pool} M - {sexe}', 36
+        while sw(s, 'T', fs) > TW - 60:
             fs -= .5
         bx, by = W / 2 - sw(s, 'T', fs) / 2, top - th / 2 - fs * .34
         c.setFont('T', fs)
-        for q, col in ((1.8, S['ombre']), (1.2, S['ombre']), (.6, S['ombre']), (0, S['titre'])):
+        for q, col in ((1.6, S['ombre']), (.8, S['ombre']), (0, S['titre'])):
             c.setFillColorRGB(*rgb(col))
             c.drawString(bx + q, by - q, s)
         c.restoreState()
@@ -448,20 +426,13 @@ def banniere(R, gras, maigre):
         k = x / W * 3
         i = min(int(k), 2)
         d.line([(x, 0), (x, H)], fill=tuple(round(u + (v - u) * (k - i)) for u, v in zip(c[i], c[i + 1])))
-    soleil = Image.new('L', (1040, 1040))               # soleil couchant raye
-    q = ImageDraw.Draw(soleil)
-    q.ellipse([0, 0, 1039, 1039], fill=235)
-    for y, e in ((470, 28), (610, 40), (745, 52), (875, 64)):
-        q.rectangle([0, y, 1040, y + e], fill=0)
-    soleil = soleil.resize((260, 260), Image.LANCZOS)
-    im.paste(Image.new('RGB', soleil.size, (255, 255, 255)), (42, 40), soleil)
     p = lambda g, t: ImageFont.truetype(gras if g else maigre, t)
-    t = ImageFont.truetype(str(ICI / 'Monoton.ttf'), 98)
+    t = ImageFont.truetype(str(ICI / 'Righteous.ttf'), 112)
     for q in (6, 4, 2):
-        d.text((344 + q, 34 + q), 'RECORDS  MAITRES', font=t, fill=(106, 85, 201))
-    d.text((344, 34), 'RECORDS  MAITRES', font=t, fill='white')
-    d.text((346, 172), f"Lorient Natation  ·  mis à jour le {AUJ.strftime('%d/%m/%Y')}", font=p(0, 44), fill=(59, 42, 90))
-    x = 346
+        d.text((60 + q, 30 + q), 'RECORDS MAÎTRES', font=t, fill=(106, 85, 201))
+    d.text((60, 30), 'RECORDS MAÎTRES', font=t, fill='white')
+    d.text((62, 172), f"Lorient Natation  ·  mis à jour le {AUJ.strftime('%d/%m/%Y')}", font=p(0, 44), fill=(59, 42, 90))
+    x = 60
     for n, t in ((len(R), 'records établis'), (sum(v[2][:4] == str(AUJ.year) for v in R.values()), f'battus en {AUJ.year}')):
         w = d.textlength(t, font=p(0, 32)) + 56
         d.rounded_rectangle([x, 230, x + w, 328], 18, fill='white')
