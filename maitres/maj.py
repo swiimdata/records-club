@@ -4,9 +4,13 @@
 Regles : age = annee de la competition - annee de naissance ; nageur licencie au club au moment
 de la perf ; departs de relais comptes ; seules les competitions publiees sur Extranat comptent.
 Usage : python maj.py            (met tout a jour)
-        python maj.py --dessin   (refait seulement PDF et images)
+        python maj.py --dessin   (refait seulement PDF, images et historique)
+
+Fichiers : donnees.json (tout ce que le robot sait), journal.csv (chaque changement, jamais efface),
+historique.csv (chaque record battu depuis la creation du club), exclusions.csv (perfs a ignorer),
+HISTORIQUE-MAITRES.xlsx (le tout pour Excel), PAUSE (s'il existe, le robot ne change plus rien).
 """
-import datetime, hashlib, html, json, math, pathlib, re, subprocess, sys, time, unicodedata, urllib.request
+import csv, datetime, hashlib, html, json, math, pathlib, re, subprocess, sys, time, unicodedata, urllib.request
 from zoneinfo import ZoneInfo
 
 CLUB, NOM_CLUB = '2323', 'LORIENT NATATION'
@@ -95,13 +99,115 @@ def fiche(iuf, nais):
     return out
 
 
-def records(data):
-    R = {}
+def exclusions():
+    f = ICI / 'exclusions.csv'
+    if not f.exists():
+        return set()
+    with open(f, encoding='utf-8-sig', newline='') as h:
+        return {(r['numero_ffn'].strip(), r['bassin'].strip(), r['epreuve'].strip(), r['temps'].strip().replace('.', ','),
+                 r['date'].strip()) for r in csv.DictReader(h, delimiter=';') if r['numero_ffn'].strip()}
+
+
+def fr(d):
+    return f'{d[8:10]}/{d[5:7]}/{d[:4]}'
+
+
+def perfs(data):
+    """Toutes les perfs retenues : (case du tableau, temps, nom, date, lieu, competition, numero FFN)."""
+    non = exclusions()
     for iuf, n in data['nageurs'].items():
         for pool, ep, t, d, lieu, cid in n['perfs']:
-            k = (n['sx'], pool, ep, (int(d[:4]) - n['nais'] - 20) // 5)
-            if k not in R or (t, d) < (R[k][0], R[k][2]):
-                R[k] = (t, n['nom'], d, lieu, cid)
+            if (iuf, pool, ep, temps(t), fr(d)) not in non:
+                yield (n['sx'], pool, ep, (int(d[:4]) - n['nais'] - 20) // 5), t, n['nom'], d, lieu, cid, iuf
+
+
+def historique(data):
+    """Chaque record battu depuis la creation du club, dans l'ordre des dates."""
+    H, best = [], {}
+    for k, t, nom, d, lieu, cid, iuf in sorted(perfs(data), key=lambda x: (x[3], x[1])):
+        a = best.get(k)
+        if a is None or t < a[0]:
+            H.append((k, t, nom, d, lieu, cid, a))
+            best[k] = (t, nom, d)
+    return H
+
+
+COL_H = ['date_perf', 'sexe', 'bassin', 'categorie', 'epreuve', 'nageur', 'temps', 'secondes', 'lieu', 'ancien_temps',
+         'ancien_detenteur', 'ancienne_date', 'gain_secondes', 'competition']
+COL_J = ['date_robot', 'evenement'] + COL_H
+
+
+def ligne(k, t, nom, d, lieu, cid, a):
+    return [fr(d), 'Dames' if k[0] == 'F' else 'Messieurs', k[1], f'C{k[3]}', k[2], nom, temps(t), f'{t / 100:.2f}'.replace('.', ','),
+            lieu, temps(a[0]) if a else '', a[1] if a else '', fr(a[2]) if a else '',
+            f'{(a[0] - t) / 100:.2f}'.replace('.', ',') if a else '',
+            f'{BASE}resultats.php?idact=nat&idcpt={cid}&go=res&idclb={CLUB}' if cid else '']
+
+
+def ecrire_csv(nom, colonnes, lignes, ajout=False):
+    f = ICI / nom
+    neuf = not (ajout and f.exists())
+    with open(f, 'w' if neuf else 'a', encoding='utf-8-sig' if neuf else 'utf-8', newline='') as h:
+        w = csv.writer(h, delimiter=';')
+        if neuf:
+            w.writerow(colonnes)
+        w.writerows(lignes)
+
+
+def journal(evenements):
+    """Ajoute des lignes au journal ; il n'est jamais reecrit."""
+    h = datetime.datetime.now(ZoneInfo('Europe/Paris')).strftime('%d/%m/%Y %H:%M')
+    ecrire_csv('journal.csv', COL_J, [[h] + e for e in evenements], ajout=True)
+
+
+def classeur(data):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    with open(ICI / 'journal.csv', encoding='utf-8-sig', newline='') as h:
+        J = list(csv.reader(h, delimiter=';'))[1:]
+    H = historique(data)
+    R = records(data)
+    ordre = lambda k: (k[0], k[1], EPREUVES.index(k[2]), k[3])
+    onglets = [('Records actuels', COL_H[:9] + COL_H[13:], [(lambda l: l[:9] + l[13:])(ligne(k, *R[k], None)) for k in sorted(R, key=ordre)]),
+               ('Historique depuis 2010', COL_H, [ligne(*x) for x in reversed(H)]),
+               ('Journal du robot', COL_J, J[::-1]),
+               ('Toutes les perfs', COL_H[:9] + COL_H[13:],
+                [(lambda l: l[:9] + l[13:])(ligne(k, t, n, d, li, c, None)) for k, t, n, d, li, c, _ in
+                 sorted(perfs(data), key=lambda x: x[3], reverse=True)])]
+    wb = Workbook()
+    wb.remove(wb.active)
+    larg = dict(nageur=27, ancien_detenteur=27, lieu=24, competition=60, epreuve=16, evenement=20, date_robot=17)
+    for nom, cols, lignes in onglets:
+        ws = wb.create_sheet(nom)
+        ws.append([c.replace('_', ' ').capitalize() for c in cols])
+        for l in lignes:
+            v = []
+            for c, x in zip(cols, l):
+                if x and c in ('secondes', 'gain_secondes'):
+                    x = float(x.replace(',', '.'))
+                elif x and c == 'bassin':
+                    x = int(x)
+                elif x and c in ('date_perf', 'ancienne_date'):
+                    x = datetime.datetime.strptime(x, '%d/%m/%Y')
+                v.append(x)
+            ws.append(v)
+        for i, c in enumerate(cols, 1):
+            ws.column_dimensions[get_column_letter(i)].width = larg.get(c, 13)
+            if c in ('date_perf', 'ancienne_date'):
+                for r in range(2, ws.max_row + 1):
+                    ws.cell(r, i).number_format = 'DD/MM/YYYY'
+        for c in ws[1]:
+            c.font, c.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='5B2EA6')
+        ws.freeze_panes, ws.auto_filter.ref = 'A2', ws.dimensions
+    wb.save(ICI / 'HISTORIQUE-MAITRES.xlsx')
+
+
+def records(data):
+    R = {}
+    for k, t, nom, d, lieu, cid, _ in perfs(data):
+        if k not in R or (t, d) < (R[k][0], R[k][2]):
+            R[k] = (t, nom, d, lieu, cid)
     return R
 
 
@@ -115,7 +221,8 @@ def enregistrer(data):
 
 def maj():
     data = json.loads(DATA.read_text('utf-8'))
-    avant = records(data)
+    # records publies la derniere fois (avant d'eventuelles nouvelles exclusions)
+    avant = {tuple(k): tuple(v) for k, v in data['publies']} if 'publies' in data else records(data)
     lues = set(data['competitions_lues'])
     liste = []
     for an in (AUJ.year - 1, AUJ.year, AUJ.year + 1):
@@ -161,6 +268,13 @@ def maj():
                       + (f' (avant : {temps(a[0])}, {a[1]})' if a else ' (premier temps)'))
     (ICI / 'dernieres-nouveautes.txt').write_text('\n'.join(lignes) + '\n', 'utf-8')
     print('\n'.join(lignes))
+    ev = [['record battu' if k in avant else 'premier temps'] + ligne(k, *v, avant.get(k)) for k, v in sorted(neuf)]
+    for k, a in sorted(avant.items()):         # record retire ou corrige par la FFN, ou perf exclue
+        v = apres.get(k)
+        if v is None or v[0] > a[0]:
+            ev.append(['record retire'] + ligne(k, *(v or a), a if v else None))
+    if ev:
+        journal(ev)
     return data
 
 
@@ -308,13 +422,29 @@ def banniere(R, gras, maigre):
     im.save(ICI / 'banniere.png')
 
 
+def tout_refaire(data):
+    dessin(data)
+    ecrire_csv('historique.csv', COL_H, [ligne(*x) for x in historique(data)])
+    classeur(data)
+    data['dessin'] = signature(data)
+    data['publies'] = sorted([list(k), list(v)] for k, v in records(data).items())
+    enregistrer(data)
+    print('tableaux, PDF et historique refaits')
+
+
 if __name__ == '__main__':
-    donnees = json.loads(DATA.read_text('utf-8')) if '--dessin' in sys.argv else maj()
-    if '--dessin' in sys.argv or donnees.get('dessin') != signature(donnees):
-        dessin(donnees)                      # un record a change (ou nouvelle annee) : on refait tout
-        donnees['dessin'] = signature(donnees)
-        enregistrer(donnees)
-        print('tableaux et PDF refaits')
-    else:                                    # rien de neuf : seule la date de la banniere change
-        banniere(records(donnees), *polices())
-        print('aucun changement, banniere datee du jour')
+    if '--dessin' in sys.argv:
+        if '--retour' in sys.argv:
+            quand = sys.argv[sys.argv.index('--retour') + 1]
+            journal([[f'retour au {quand}'] + [''] * len(COL_H)])
+            (ICI / 'dernieres-nouveautes.txt').write_text(f'retour en arriere au {quand}, robot en pause\n', 'utf-8')
+        tout_refaire(json.loads(DATA.read_text('utf-8')))
+    elif (ICI / 'PAUSE').exists():
+        print('Robot en pause (fichier PAUSE) : rien n est modifie')
+    else:
+        donnees = maj()
+        if donnees.get('dessin') != signature(donnees) or not (ICI / 'HISTORIQUE-MAITRES.xlsx').exists():
+            tout_refaire(donnees)                # un record a change (ou nouvelle annee)
+        else:                                    # rien de neuf : seule la date de la banniere change
+            banniere(records(donnees), *polices())
+            print('aucun changement, banniere datee du jour')
